@@ -2,12 +2,9 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+import re
 
-app = FastAPI(
-    title="AD AI Backend",
-    description="Personal AI Assistant API",
-    version="1.0"
-)
+app = FastAPI(title="AD AI Backend", version="1.1")
 
 app.add_middleware(
     CORSMiddleware,
@@ -24,13 +21,31 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     reply: str
     assistant: str = "AD AI"
+    detected_language: str = "unknown"
+
+def detect_language(message):
+    if re.search(r"[\u0900-\u097F]", message):
+        return "Hindi"
+
+    hindi_words = {
+        "hai", "hain", "kaise", "kya", "kyun",
+        "nahi", "mera", "meri", "tum", "aap",
+        "mujhe", "chahiye", "karo", "batao",
+        "mein", "aur", "theek", "ho"
+    }
+
+    words = set(re.findall(r"[a-zA-Z]+", message.lower()))
+
+    if words.intersection(hindi_words):
+        return "Hinglish"
+
+    return "English"
 
 @app.get("/")
 def home():
     return {
         "status": "online",
-        "assistant": "AD AI",
-        "message": "Welcome to AD AI Backend"
+        "assistant": "AD AI"
     }
 
 @app.get("/health")
@@ -42,10 +57,22 @@ def chat(request: ChatRequest):
     message = request.message.strip()
 
     if not message:
-        return ChatResponse(
-            reply="Please enter a message."
-        )
+        return ChatResponse(reply="Please enter a message.")
+
+    language = request.language
+
+    if language == "auto":
+        language = detect_language(message)
+
+    if language == "Hindi":
+        reply = "आपका संदेश मिल गया है। हिंदी भाषा परीक्षण सफल रहा।"
+    elif language == "Hinglish":
+        reply = "Aapka message mil gaya! Hinglish test successful raha."
+    else:
+        reply = "Your message was received. English test successful."
 
     return ChatResponse(
-        reply="Hello! AD AI Backend received your message: " + message
+        reply=reply,
+        detected_language=language
     )
+    
