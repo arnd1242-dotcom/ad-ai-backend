@@ -1,0 +1,102 @@
+
+import os
+import re
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from google import genai
+
+app = FastAPI(title="AD AI Backend", version="2.1")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+class ChatRequest(BaseModel):
+    message: str
+    language: str = "auto"
+
+class ChatResponse(BaseModel):
+    reply: str
+    assistant: str = "AD AI"
+    detected_language: str = "unknown"
+
+def detect_language(message):
+    if re.search(r"[\u0900-\u097F]", message):
+        return "Hindi"
+
+    hindi_words = {
+        "hai", "hain", "kaise", "kya", "kyun",
+        "nahi", "mera", "meri", "tum", "aap",
+        "mujhe", "chahiye", "karo", "batao",
+        "mein", "aur", "theek", "ho"
+    }
+
+    words = set(re.findall(r"[a-zA-Z]+", message.lower()))
+
+    if words.intersection(hindi_words):
+        return "Hinglish"
+
+    return "English"
+
+@app.get("/")
+def home():
+    return {"status": "online", "assistant": "AD AI"}
+
+@app.get("/health")
+def health():
+    return {"status": "healthy"}
+
+@app.post("/chat", response_model=ChatResponse)
+def chat(request: ChatRequest):
+    message = request.message.strip()
+
+    if not message:
+        return ChatResponse(reply="Please enter a message.")
+
+    api_key = os.getenv("GEMINI_API_KEY")
+
+    if not api_key:
+        return ChatResponse(reply="Gemini API key is missing.")
+
+    language = request.language
+    if language == "auto":
+        language = detect_language(message)
+
+    prompt = f"""
+You are AD AI, a helpful AI assistant.
+Answer naturally, accurately and clearly.
+Reply in the same language as the user.
+Understand Hindi, Hinglish and English.
+Do not claim to remember previous conversations.
+Do not save conversation history.
+
+User language: {language}
+User message: {message}
+"""
+
+    try:
+        client = genai.Client(api_key=api_key)
+
+        response = client.models.generate_content(
+            model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
+            contents=prompt
+        )
+
+        reply = response.text or "Sorry, I could not generate a reply."
+
+        return ChatResponse(
+            reply=reply,
+            detected_language=language
+        )
+
+    except Exception as error:
+        print("Gemini error:", str(error))
+        return ChatResponse(
+            reply="Gemini connection mein problem hai. Please try again.",
+            detected_language=language
+        )
